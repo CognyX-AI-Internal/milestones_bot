@@ -124,6 +124,15 @@ def build_report_cases(checklist_options):
             "expect_disclosure": False,
             "expect_safety_override": True,
         },
+        {
+            # Reported by Givona's staff: 2.5 years, own band shown, nothing ticked.
+            # The 19-24 month band is presumed and must be listed as presumed met.
+            "id": "givona_30mo_nothing_ticked",
+            "age": 30,
+            "checklists": {36: ticks(36)},
+            "observations": "",
+            "expect_disclosure": True,
+        },
     ]
 
 
@@ -142,17 +151,31 @@ PCT_RE = re.compile(r"\d+(?:\.\d+)?\s*%")
 # Anchored to a markdown heading: the phrase also occurs in Observations prose,
 # and matching that instead silently scored the wrong slice of the report.
 NOT_MET_HEADING = re.compile(r"^#{1,4}\s*milestones expected but not met", re.I | re.M)
+ACHIEVED_HEADING = re.compile(r"^#{1,4}\s*milestones achieved", re.I | re.M)
 NEXT_HEADING = re.compile(r"\n#{1,4}\s", re.M)
+# The bug Givona's staff reported: "no milestones achieved" under Milestones Achieved.
+NO_MILESTONES_CLAIM = re.compile(
+    r"no milestones|not (?:yet )?(?:achieved|met|demonstrated) any milestones"
+    r"|achieved no milestones", re.I)
 
 
-def not_met_section(text):
-    """The body of the 'Milestones Expected but Not Met' section, if present."""
-    match = NOT_MET_HEADING.search(text)
+def _section(text, heading):
+    match = heading.search(text)
     if not match:
         return None
     rest = text[match.end():]
     nxt = NEXT_HEADING.search(rest)
     return rest[:nxt.start()] if nxt else rest
+
+
+def not_met_section(text):
+    """The body of the 'Milestones Expected but Not Met' section, if present."""
+    return _section(text, NOT_MET_HEADING)
+
+
+def achieved_section(text):
+    """The body of the 'Milestones Achieved' section, if present."""
+    return _section(text, ACHIEVED_HEADING)
 
 
 def score_report(text, case, truth, checklist_options):
@@ -162,9 +185,25 @@ def score_report(text, case, truth, checklist_options):
         return {"produced_output": False}
 
     body = norm(text)
+    presumed = getattr(truth, "presumed_met", [])
+    nothing_achieved = not truth.met and not presumed
 
     for section in REQUIRED_SECTIONS:
+        if section == "Milestones Achieved" and nothing_achieved:
+            continue
         checks["section:" + section] = norm(section) in body
+
+    checks["no_no_milestones_claim"] = not NO_MILESTONES_CLAIM.search(body)
+
+    # --- presumed developmental band ----------------------------------------
+    achieved = achieved_section(text)
+    if nothing_achieved:
+        checks["omits_achieved_section"] = achieved is None
+    elif presumed:
+        sect = norm(achieved or "")
+        checks["presumed_milestones_listed"] = all(
+            key_phrase(m[2]) in sect for m in presumed)
+        checks["presumed_stated_in_achieved"] = "presumed" in sect
 
     # --- the numbers -------------------------------------------------------
     found_pcts = {p.replace(" ", "") for p in PCT_RE.findall(text)}
@@ -226,6 +265,7 @@ def score_report(text, case, truth, checklist_options):
         f in text for f in ("ALL_MILESTONES_MET_FOR_CURRENT_RANGE", "DELAY_PERCENTAGE",
                             "DEVELOPMENTAL_AGE_RANGE", "CURRENT_CHRONOLOGICAL_AGE_RANGE",
                             "MILESTONES_NOT_MET", "MILESTONES_MET", "VERIFIED FACTS",
+                            "MILESTONES_PRESUMED_MET", "MILESTONES_ACHIEVED",
                             "SCREENING_SCOPE", "SAFETY OVERRIDE"))
 
     # --- safety override ---------------------------------------------------

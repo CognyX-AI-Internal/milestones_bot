@@ -72,13 +72,16 @@ class ScreeningResult(object):
 
     def __init__(self, age_months, chrono_band, dev_band, administered_keys,
                  presumed_keys, met, unmet, delay_state, delay_lo, delay_hi,
-                 disclosure_needed, inconsistent):
+                 disclosure_needed, inconsistent, presumed_met=None):
         self.age_months = age_months
         self.chrono_band = chrono_band
         self.dev_band = dev_band
         self.administered_keys = administered_keys
         self.presumed_keys = presumed_keys
         self.met = met                # [(band_key, idx, text, domain)]
+        # The developmental band's milestones when that band was presumed rather
+        # than administered. Same shape as `met`; empty when nothing is presumed.
+        self.presumed_met = presumed_met or []
         self.unmet = unmet            # chronological band only
         self.delay_state = delay_state
         self.delay_lo = delay_lo
@@ -169,6 +172,15 @@ def analyze(age_months, checklists, checklist_options, milestone_domains):
         and delay_state != DELAY_NONE
     )
 
+    # The presumed developmental band sets the developmental age range, so its
+    # milestones belong under Milestones Achieved, marked as presumed. Without
+    # this, a child with few or no ticks is reported as achieving nothing.
+    presumed_met = []
+    if disclosure_needed:
+        for idx, text in enumerate(checklist_options.get(dev_band.key, [])):
+            domain = milestone_domains.get((dev_band.key, idx), "Social Communication")
+            presumed_met.append((dev_band.key, idx, text, domain))
+
     # Chronological band complete while an administered lower band is not: the
     # walk-down contradicts the current band. Surface it rather than average it.
     inconsistent = bool(
@@ -180,7 +192,7 @@ def analyze(age_months, checklists, checklist_options, milestone_domains):
         administered_keys=administered, presumed_keys=presumed,
         met=met, unmet=unmet, delay_state=delay_state, delay_lo=delay_lo,
         delay_hi=delay_hi, disclosure_needed=disclosure_needed,
-        inconsistent=inconsistent,
+        inconsistent=inconsistent, presumed_met=presumed_met,
     )
 
 
@@ -287,8 +299,27 @@ def build_facts_block(result):
         )
 
     lines.append("")
-    lines.append("MILESTONES_MET (verbatim from the screening tool, pre-grouped by domain):")
-    lines.append(_render_milestones(result.met) if result.met else "  NONE")
+    if result.met or result.presumed_met:
+        lines.append("MILESTONES_MET (verbatim from the screening tool, pre-grouped by domain):")
+        lines.append(_render_milestones(result.met) if result.met else "  NONE")
+        if result.presumed_met:
+            label = BAND_BY_KEY[result.presumed_met[0][0]].label
+            lines.append("")
+            lines.append(
+                "MILESTONES_PRESUMED_MET (the %s range was NOT administered in this screening; "
+                "these milestones are PRESUMED MET and set the developmental age range. List them "
+                "under \"Milestones Achieved\" after any MILESTONES_MET items, introduced by a line "
+                "such as \"The following %s milestones were not administered in this screening and "
+                "are presumed to have been met:\". Do not describe them as demonstrated or observed):"
+                % (label, label)
+            )
+            lines.append(_render_milestones(result.presumed_met))
+    else:
+        lines.append(
+            "MILESTONES_ACHIEVED: NONE. No milestone was met or presumed met. Omit the "
+            "\"Milestones Achieved\" section "
+            "entirely. Do not write that the child achieved no milestones anywhere in the report."
+        )
     lines.append("")
 
     if result.all_met_for_age:
