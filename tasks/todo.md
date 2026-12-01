@@ -131,3 +131,27 @@ and were produced by the current harness; the older gpt-5.6 numbers are supersed
 - **Done 2026-11-18:** Redis 7.2.15 -> Valkey 9.1.3 (`heroku redis:upgrade redis-parallel-02106 -v 9`). In-place upgrade took ~7 min; Heroku changed REDIS_URL and restarted dynos (v80).
   Verified: dynos up, redis set/get on the dyno reports `server_name: valkey 9.1.3`, 0 errors, webhook 0 pending.
   `prod_check.py` on the dyno: all production checks passed.
+
+## Milestones Achieved showed "no milestones" — 2026-12-01
+
+Cause: cb205e8 (Aug 3) listed only ticked items from administered bands. A presumed
+developmental band set the developmental range but was never listed, so few or no ticks
+gave `MILESTONES_MET: NONE`. Not related to the Nov 18 Heroku changes.
+
+- [x] `screening_logic.py`: presumed dev band -> `presumed_met` -> FACTS `MILESTONES_PRESUMED_MET`;
+      nothing met or presumed -> FACTS says omit the section.
+- [x] `main.py` prompt: list met + presumed-met (marked presumed); never "no milestones".
+- [x] `tests/test_report_flow.py`: real handlers, 1925 cases. Before 385 empty; after 324 filled,
+      61 omitted, 0 empty. Dev range / delay / unmet / disclosure / administered / met unchanged.
+- [x] `tests/test_screening_logic.py` 73/73.
+- [x] Live eval `presumed_met_fix`: 256/256 checks, 14/14 clean; vs `gpt56_terra` rescored: 2 fixed,
+      no regressions. 30-month nothing-ticked report lists the six 19 to 24 month milestones as presumed.
+- [x] Deployed v81 (`6580dc7`). `prod_check.py` on the dyno passed; 0 log errors.
+- [x] Telegram (prod, v81), age 2.5: no ticks -> six 19 to 24 month milestones listed as presumed;
+      3 ticks -> 3 met + six presumed, 8 unmet; all ticked -> 11 met, no delay, no presumed text.
+      Delay 20.00% to 36.67% on the first two. 0 log errors. Send Email not pressed.
+- [ ] Pre-existing, not fixed: after a fully ticked band the bot advances, and Submit on the new
+      band with nothing ticked skips it (`all([])` is True when the band has no stored list), so
+      the clinician is moved up to 4 to 5 years and told all milestones are complete. The report
+      is still correct because skipped bands are not stored as administered.
+- Rollback: `heroku rollback v80`.
